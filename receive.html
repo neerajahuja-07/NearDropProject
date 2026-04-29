@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NearDrop — Receive File</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --blue:      #2563eb;
+      --blue-dark: #1a45b0;
+      --blue-pale: #dbeafe;
+      --white:     #ffffff;
+      --border:    #e2e8f0;
+      --text:      #1e293b;
+      --dim:       #94a3b8;
+    }
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px;
+      background: linear-gradient(160deg, #2563eb 0%, #1a45b0 40%, #0f2d80 100%);
+      position: relative; overflow: hidden;
+    }
+    body::before {
+      content: ''; position: fixed; inset: 0;
+      background-image: repeating-radial-gradient(ellipse at 50% 120%,
+        transparent 0px, transparent 58px,
+        rgba(255,255,255,0.05) 59px, transparent 60px);
+      pointer-events: none;
+    }
+    .card {
+      position: relative; z-index: 1;
+      background: var(--white);
+      border-radius: 16px; padding: 40px 32px;
+      max-width: 360px; width: 100%; text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.25);
+      animation: pop 0.4s cubic-bezier(0.22,1,0.36,1);
+    }
+    @keyframes pop { from{opacity:0;transform:scale(0.95);} to{opacity:1;transform:scale(1);} }
+
+    .logo { font-size: 16px; font-weight: 700; color: var(--blue); letter-spacing: 3px; text-transform: uppercase; margin-bottom: 24px; }
+    .logo span { color: var(--blue-dark); }
+
+    .icon-box {
+      width: 68px; height: 68px;
+      background: var(--blue-pale);
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 18px; font-size: 28px;
+    }
+
+    h1 { font-size: 18px; font-weight: 700; color: var(--text); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; }
+
+    .fname {
+      display: inline-block;
+      background: var(--blue-pale); border: 1px solid #bfdbfe;
+      border-radius: 6px; padding: 5px 14px;
+      font-size: 12px; color: var(--blue); margin-bottom: 16px;
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    p { font-size: 12px; color: var(--dim); line-height: 1.8; margin-bottom: 22px; }
+
+    hr { border: none; border-top: 1px solid var(--border); margin-bottom: 20px; }
+
+    /* Waiting spinner */
+    .waiting { display: none; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .waiting.show { display: flex; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--blue-pale);
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .wait-txt { font-size: 12px; color: var(--dim); letter-spacing: 1px; }
+
+    /* Download button */
+    .btn {
+      display: none; width: 100%; padding: 14px;
+      background: var(--blue); color: var(--white);
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
+      border: none; border-radius: 8px; cursor: pointer; text-decoration: none;
+      transition: all 0.2s; box-shadow: 0 4px 14px rgba(37,99,235,0.4);
+    }
+    .btn.show { display: block; }
+    .btn:hover { background: var(--blue-dark); transform: translateY(-1px); }
+
+    .status { margin-top: 14px; font-size: 12px; min-height: 16px; color: #22c55e; letter-spacing: 1px; }
+    .status.error { color: #ef4444; }
+
+    /* countdown bar */
+    .exp-bar-bg { height: 4px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 14px; }
+    .exp-bar-fg { height: 100%; background: var(--blue); border-radius: 99px; width: 100%; transition: width 1s linear; }
+
+    .note { margin-top: 18px; font-size: 10px; color: var(--dim); letter-spacing: 1px; border-top: 1px solid var(--border); padding-top: 14px; }
+    .exp-txt { font-size: 11px; color: var(--dim); margin-bottom: 6px; letter-spacing: 0.5px; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">NEAR<span>DROP</span></div>
+
+  <div class="icon-box" id="icon">⏳</div>
+  <h1 id="title">Waiting...</h1>
+  <div class="fname" id="fname">{{ filename or 'Incoming File...' }}</div>
+
+  <p id="desc">The sender is uploading the file.<br/>This page will update automatically<br/>when it is ready to download.</p>
+
+  <hr/>
+
+  <!-- Expiry countdown bar -->
+  <div class="exp-txt" id="exp-txt">Session expires in 5:00</div>
+  <div class="exp-bar-bg"><div class="exp-bar-fg" id="exp-bar"></div></div>
+
+  <!-- Spinner while waiting -->
+  <div class="waiting show" id="waiting">
+    <div class="spinner"></div>
+    <span class="wait-txt">Waiting for file...</span>
+  </div>
+
+  <!-- Download button (hidden until ready) -->
+  <a class="btn" id="dl-btn" href="/transfer/download/{{ token }}" onclick="started()">
+    ↓ &nbsp; Download File
+  </a>
+
+  <div class="status" id="status"></div>
+  <div class="note">⚠ &nbsp; Single-use link · Expires in 5 minutes</div>
+</div>
+
+<script>
+  const token   = '{{ token }}';
+  let secs      = 300;
+  let pollTimer = null;
+  let cdTimer   = null;
+  let ready     = false;
+
+  // ── Countdown bar ──
+  cdTimer = setInterval(() => {
+    secs--;
+    const pct = (secs / 300) * 100;
+    document.getElementById('exp-bar').style.width = pct + '%';
+    const m  = Math.floor(secs / 60);
+    const s  = String(secs % 60).padStart(2, '0');
+    document.getElementById('exp-txt').textContent = `Session expires in ${m}:${s}`;
+    if (secs <= 0) {
+      clearInterval(cdTimer);
+      clearInterval(pollTimer);
+      document.getElementById('exp-txt').textContent = 'Session expired';
+      document.getElementById('exp-bar').style.width = '0%';
+      document.getElementById('exp-bar').style.background = '#ef4444';
+      document.getElementById('waiting').classList.remove('show');
+      document.getElementById('status').textContent = '⏰ Session expired. Ask sender to generate new QR.';
+      document.getElementById('status').className = 'status error';
+    }
+  }, 1000);
+
+  // ── Poll server every 2 seconds to check if file is ready ──
+  async function checkStatus() {
+    if (ready) return;
+    try {
+      const r = await fetch(`/transfer/status/${token}`);
+      const d = await r.json();
+
+      if (d.status === 'ready') {
+        ready = true;
+        clearInterval(pollTimer);
+        // Update UI to show download button
+        document.getElementById('icon').textContent  = '✅';
+        document.getElementById('title').textContent = 'File Ready!';
+        document.getElementById('desc').textContent  = 'Your file is ready. Tap the button below to download it.';
+        if (d.filename) document.getElementById('fname').textContent = d.filename;
+        document.getElementById('waiting').classList.remove('show');
+        document.getElementById('dl-btn').classList.add('show');
+
+      } else if (d.status === 'expired' || d.status === 'not_found') {
+        clearInterval(pollTimer);
+        clearInterval(cdTimer);
+        document.getElementById('waiting').classList.remove('show');
+        document.getElementById('status').textContent = '⏰ Session expired or not found.';
+        document.getElementById('status').className = 'status error';
+
+      } else if (d.status === 'used') {
+        clearInterval(pollTimer);
+        clearInterval(cdTimer);
+        document.getElementById('waiting').classList.remove('show');
+        document.getElementById('status').textContent = 'This link was already used.';
+        document.getElementById('status').className = 'status error';
+      }
+      // if 'waiting' — keep polling
+    } catch (e) {
+      console.log('Poll error:', e);
+    }
+  }
+
+  // Start polling immediately and every 2 seconds
+  checkStatus();
+  pollTimer = setInterval(checkStatus, 2000);
+
+  function started() {
+    document.getElementById('status').textContent = '✓ Download started!';
+    setTimeout(() => {
+      const b = document.getElementById('dl-btn');
+      b.style.opacity = '0.5';
+      b.style.pointerEvents = 'none';
+      b.textContent = '✓ Downloaded';
+    }, 1000);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NearDrop — Dashboard</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue:      #2563eb;
+      --blue-dark: #1a45b0;
+      --blue-pale: #dbeafe;
+      --white:     #ffffff;
+      --bg:        #f0f4ff;
+      --card:      #ffffff;
+      --border:    #e2e8f0;
+      --text:      #1e293b;
+      --dim:       #070707;
+      --success:   #22c55e;
+      --error:     #ef4444;
+    }
+
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ── NAV ── */
+    nav {
+      background: linear-gradient(160deg, #2563eb 0%, #1a45b0 100%);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 32px;
+      box-shadow: 0 4px 20px rgba(37,99,235,0.3);
+      position: relative; overflow: hidden;
+    }
+    nav::before {
+      content: ''; position: absolute; inset: 0;
+      background-image: repeating-radial-gradient(ellipse at 50% 200%, transparent 0px, transparent 58px, rgba(255,255,255,0.05) 59px, transparent 60px);
+      pointer-events: none;
+    }
+    .nav-logo { font-size: 18px; font-weight: 700; color: #fff; letter-spacing: 3px; text-transform: uppercase; position: relative; }
+    .nav-logo span { color: rgba(255,255,255,0.6); }
+    .nav-right { display: flex; align-items: center; gap: 12px; position: relative; }
+    .nav-name  { font-size: 11px; color: rgba(255,255,255,0.7); letter-spacing: 1px; }
+    .btn-out {
+      padding: 7px 16px;
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.3);
+      border-radius: 6px;
+      font-family: 'Courier New', monospace;
+      font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .btn-out:hover { background: rgba(255,255,255,0.25); }
+
+    /* ── TABS ── */
+    .page-tabs {
+      display: flex; padding: 0 32px;
+      background: var(--white);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .ptab {
+      padding: 14px 20px;
+      font-family: 'Courier New', monospace;
+      font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--dim); background: none; border: none;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px; cursor: pointer; transition: all 0.2s;
+    }
+    .ptab.active { color: var(--blue); border-bottom-color: var(--blue); }
+    .ptab:hover:not(.active) { color: var(--text); }
+
+    /* ── MAIN ── */
+    .main { max-width: 900px; margin: 0 auto; padding: 28px 20px; }
+
+    .panel { display: none; }
+    .panel.active { display: block; animation: fi 0.25s ease; }
+    @keyframes fi { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ── CARD ── */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    }
+    .card-title {
+      font-size: 10px; font-weight: 700; color: var(--blue);
+      text-transform: uppercase; letter-spacing: 2px; margin-bottom: 18px;
+    }
+
+    /* ── DROP ZONE ── */
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 10px; padding: 44px 24px;
+      text-align: center; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .drop-zone:hover, .drop-zone.over { border-color: var(--blue); background: var(--blue-pale); }
+    .dz-icon { font-size: 28px; margin-bottom: 10px; }
+    .drop-zone h2 { font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 6px; letter-spacing: 1px; }
+    .drop-zone p  { font-size: 12px; color: var(--dim); }
+
+    .file-chip {
+      display: none; align-items: center; gap: 10px;
+      background: var(--blue-pale); border: 1px solid #bfdbfe;
+      border-radius: 7px; padding: 10px 14px; margin-top: 10px;
+    }
+    .file-chip.show { display: flex; }
+    .chip-name { font-size: 12px; font-weight: 700; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color: var(--blue-dark); }
+    .chip-size { font-size: 11px; color: var(--dim); }
+    .chip-del  { background:none; border:none; color:var(--dim); cursor:pointer; font-size:14px; }
+    .chip-del:hover { color: var(--error); }
+
+    /* ── QR BOX ── */
+    .qr-center { text-align: center; }
+    .qr-img {
+      width: 130px; height: 130px;
+      border: 2px dashed var(--border); border-radius: 10px;
+      background: var(--bg);
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 14px;
+      font-size: 11px; color: var(--dim); overflow: hidden;
+    }
+    .qr-img img { width:100%; height:100%; border-radius:8px; }
+
+    .pin-txt {
+      font-size: 28px; font-weight: 700;
+      letter-spacing: 8px; color: var(--blue);
+      margin-bottom: 12px; display: none;
+    }
+
+    .cd { display:none; align-items:center; gap:8px; justify-content:center; margin-bottom:14px; }
+    .cd.show { display:flex; }
+    .ring { position:relative; width:40px; height:40px; }
+    .ring svg { transform:rotate(-90deg); }
+    .ring circle { fill:none; stroke-width:3; }
+    .rbg { stroke: var(--border); }
+    .rfg { stroke: var(--blue); stroke-linecap:round; stroke-dasharray:100; transition:stroke-dashoffset 1s linear, stroke 0.5s; }
+    .rnum { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; color:var(--blue); }
+    .cd-lbl { font-size:11px; color:var(--dim); letter-spacing:1px; }
+
+    .btn-gen {
+      padding: 10px 22px;
+      background: var(--blue); color: var(--white);
+      font-family: 'Courier New', monospace;
+      font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+      border: none; border-radius: 7px; cursor: pointer; transition: all 0.2s;
+      box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+    }
+    .btn-gen:hover { background: var(--blue-dark); transform: translateY(-1px); }
+
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+
+    /* ── PROGRESS ── */
+    .xfer-empty { text-align:center; padding:28px; color:var(--dim); font-size:12px; }
+    .xfer-item  { padding:12px 0; border-bottom:1px solid var(--border); }
+    .xfer-item:last-child { border-bottom:none; }
+    .xfer-top   { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+    .xfer-name  { flex:1; font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .xfer-pct   { font-size:12px; font-weight:700; color:var(--blue); }
+    .xfer-meta  { font-size:11px; color:var(--dim); margin-bottom:6px; }
+    .bar-bg     { height:5px; background:var(--border); border-radius:99px; overflow:hidden; }
+    .bar-fg     { height:100%; background:linear-gradient(90deg,#60a5fa,#2563eb); border-radius:99px; width:0%; transition:width 0.4s; }
+
+    /* ── RECEIVE ── */
+    .recv-wrap { max-width:380px; margin:0 auto; text-align:center; }
+    .recv-wrap h2 { font-size:18px; font-weight:700; color:var(--text); margin-bottom:8px; letter-spacing:1px; }
+    .recv-wrap p  { font-size:12px; color:var(--dim); margin-bottom:22px; line-height:1.7; }
+    .pin-inputs { display:flex; gap:8px; justify-content:center; margin-bottom:14px; }
+    .pdig {
+      width:46px; height:54px;
+      background:var(--bg); border:1px solid var(--border);
+      border-radius:8px;
+      font-family:'Courier New',monospace; font-size:22px; font-weight:700;
+      color:var(--blue); text-align:center; outline:none; transition:border-color 0.2s;
+    }
+    .pdig:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(37,99,235,0.1); }
+    .btn-recv {
+      width:100%; padding:12px;
+      background:var(--blue); color:var(--white);
+      font-family:'Courier New',monospace; font-size:12px; font-weight:700;
+      letter-spacing:2px; text-transform:uppercase;
+      border:none; border-radius:8px; cursor:pointer; transition:all 0.2s;
+      box-shadow:0 4px 12px rgba(37,99,235,0.3);
+    }
+    .btn-recv:hover { background:var(--blue-dark); transform:translateY(-1px); }
+    .recv-msg { margin-top:10px; font-size:12px; min-height:16px; }
+    .recv-msg.error   { color:var(--error); }
+    .recv-msg.success { color:var(--success); }
+
+    /* ── HISTORY ── */
+    .hist-top { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }
+    .fbtn {
+      padding:5px 12px;
+      background:var(--white); color:var(--dim);
+      border:1px solid var(--border); border-radius:6px;
+      font-family:'Courier New',monospace; font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase;
+      cursor:pointer; transition:all 0.2s;
+    }
+    .fbtn.active { background:var(--blue); color:var(--white); border-color:var(--blue); }
+    .search-box {
+      padding:6px 12px;
+      background:var(--white); border:1px solid var(--border);
+      border-radius:6px; color:var(--text);
+      font-family:'Courier New',monospace; font-size:12px; outline:none; min-width:160px;
+    }
+    .search-box:focus { border-color:var(--blue); }
+
+    table { width:100%; border-collapse:collapse; }
+    th { font-size:9px; font-weight:700; color:var(--blue); text-transform:uppercase; letter-spacing:1.5px; padding:0 12px 10px; text-align:left; border-bottom:2px solid var(--border); }
+    td { padding:11px 12px; font-size:12px; color:var(--text); border-bottom:1px solid var(--border); }
+    tr:hover td { background:var(--blue-pale); }
+    .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
+    .b-sent     { background:#dbeafe; color:#1d4ed8; }
+    .b-received { background:#dcfce7; color:#15803d; }
+    .b-ok       { background:#dcfce7; color:#15803d; }
+    .b-fail     { background:#fee2e2; color:#dc2626; }
+    .hist-empty { text-align:center; padding:40px; color:var(--dim); font-size:12px; }
+
+    .how-list { font-size:12px; color:var(--dim); line-height:2.2; }
+    .how-list b { color:var(--blue); }
+
+    /* ── TOAST ── */
+    .toast {
+      position:fixed; bottom:20px; right:20px;
+      background:var(--blue); color:var(--white);
+      padding:11px 18px; border-radius:8px;
+      font-size:12px; font-weight:700; letter-spacing:0.5px;
+      z-index:9999; transform:translateY(8px); opacity:0;
+      transition:all 0.3s; pointer-events:none;
+      box-shadow:0 8px 24px rgba(37,99,235,0.4);
+    }
+    .toast.show { transform:translateY(0); opacity:1; }
+    .toast.err  { background:#dc2626; box-shadow:0 8px 24px rgba(220,38,38,0.4); }
+
+    @media(max-width:580px){
+      .grid2{grid-template-columns:1fr;}
+      nav,.page-tabs{padding-left:16px;padding-right:16px;}
+      .main{padding:20px 14px;}
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-logo">NEAR<span>DROP</span></div>
+  <div class="nav-right">
+    <span class="nav-name" id="uname">—</span>
+    <button class="btn-out" onclick="logout()">Sign Out</button>
+  </div>
+</nav>
+
+<div class="page-tabs">
+  <button class="ptab active" onclick="sw('send')">Send File</button>
+  <button class="ptab"        onclick="sw('receive')">Receive File</button>
+  <button class="ptab"        onclick="sw('history')">History</button>
+</div>
+
+<div class="main">
+
+  <!-- SEND -->
+  <div class="panel active" id="tab-send">
+    <div class="card">
+      <div class="card-title">Step 1 — Select File</div>
+      <div class="drop-zone" id="dz"
+        onclick="document.getElementById('fi').click()"
+        ondragover="dov(event,true)" ondragleave="dov(event,false)" ondrop="ddrop(event)">
+        <div class="dz-icon">↑</div>
+        <h2>Drop it here</h2>
+        <p>No size limit &nbsp;·&nbsp; Click or drag &amp; drop</p>
+      </div>
+      <input type="file" id="fi" style="display:none" onchange="pick(event)"/>
+      <div class="file-chip" id="chip">
+        <span class="chip-name" id="chip-n">—</span>
+        <span class="chip-size" id="chip-s">—</span>
+        <button class="chip-del" onclick="clrFile()">✕</button>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Step 2 — Generate QR &amp; PIN</div>
+        <div class="qr-center">
+          <div class="qr-img" id="qr-box">No QR yet</div>
+          <div class="pin-txt" id="pin-txt">—</div>
+          <div class="cd" id="cd">
+            <div class="ring">
+              <svg width="40" height="40" viewBox="0 0 40 40">
+                <circle class="rbg" cx="20" cy="20" r="16"/>
+                <circle class="rfg" id="rfg" cx="20" cy="20" r="16" stroke-dashoffset="0"/>
+              </svg>
+              <div class="rnum" id="rnum">5:00</div>
+            </div>
+            <span class="cd-lbl">Expires in</span>
+          </div>
+          <button class="btn-gen" onclick="genSess()">Generate QR + PIN</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">How It Works</div>
+        <div class="how-list">
+          <b>1.</b> Select your file above<br/>
+          <b>2.</b> Click Generate button<br/>
+          <b>3.</b> Share QR or 6-digit PIN<br/>
+          <b>4.</b> Receiver scans / enters PIN<br/>
+          <b>5.</b> File downloads instantly<br/>
+          <b>⚠</b> PIN valid for <b>5 minutes</b> only
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Transfer Progress</div>
+      <div id="xfer-list"><div class="xfer-empty">No active transfers yet</div></div>
+    </div>
+  </div>
+
+  <!-- RECEIVE -->
+  <div class="panel" id="tab-receive">
+    <div class="card">
+      <div class="recv-wrap">
+        <h2>Enter PIN</h2>
+        <p>Ask the sender for their 6-digit PIN<br/>or scan the QR code with your camera</p>
+        <div class="pin-inputs">
+          <input class="pdig" maxlength="1" oninput="pn(this,0)" onkeydown="pb(event,0)"/>
+          <input class="pdig" maxlength="1" oninput="pn(this,1)" onkeydown="pb(event,1)"/>
+          <input class="pdig" maxlength="1" oninput="pn(this,2)" onkeydown="pb(event,2)"/>
+          <input class="pdig" maxlength="1" oninput="pn(this,3)" onkeydown="pb(event,3)"/>
+          <input class="pdig" maxlength="1" oninput="pn(this,4)" onkeydown="pb(event,4)"/>
+          <input class="pdig" maxlength="1" oninput="pn(this,5)" onkeydown="pb(event,5)"/>
+        </div>
+        <button class="btn-recv" onclick="doRecv()">Connect &amp; Download</button>
+        <div class="recv-msg" id="recv-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY -->
+  <div class="panel" id="tab-history">
+    <div class="hist-top">
+      <button class="fbtn active" onclick="flt('all',this)">All</button>
+      <button class="fbtn"        onclick="flt('sent',this)">Sent</button>
+      <button class="fbtn"        onclick="flt('received',this)">Received</button>
+      <button class="fbtn" style="margin-left:auto;color:#ef4444;border-color:#fecaca" onclick="clearHist()">Clear All</button>
+      <input  class="search-box" placeholder="Search files..." oninput="srch(this.value)"/>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr>
+          <th>File</th><th>Size</th><th>Type</th>
+          <th>Direction</th><th>Date</th><th>Status</th>
+        </tr></thead>
+        <tbody id="hist-body">
+          <tr><td colspan="6"><div class="hist-empty">No history yet</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let file=null,tok=null,cdTmr=null,cdS=300,histAll=[];
+
+  try{
+    const s=io();
+    s.on('transfer_progress',upProg);
+    s.on('transfer_complete',d=>{doneBar(d);loadHist();});
+    s.on('session_expired', d => {
+    stopCD();
+    // FIX 5: Clear the PIN and QR from screen
+    document.getElementById('pin-txt').style.display = 'none';
+    document.getElementById('pin-txt').textContent = '—';
+    document.getElementById('qr-box').innerHTML = 'Expired';
+    document.getElementById('qr-box').style.color = '#ef4444';
+    toast('Session expired — generate a new one', 'err');
+  });
+  }catch(e){}
+
+  window.onload=async()=>{
+    try{const r=await fetch('/auth/me');if(r.ok){const d=await r.json();document.getElementById('uname').textContent=d.name;}}catch{}
+    loadHist();
+  };
+
+  function sw(t){
+    ['send','receive','history'].forEach((n,i)=>{
+      document.getElementById('tab-'+n).classList.toggle('active',n===t);
+      document.querySelectorAll('.ptab')[i].classList.toggle('active',n===t);
+    });
+    if(t==='history') loadHist();
+  }
+
+  function pick(e){setF(e.target.files[0]);}
+  function dov(e,on){e.preventDefault();document.getElementById('dz').classList.toggle('over',on);}
+  function ddrop(e){e.preventDefault();dov(e,false);if(e.dataTransfer.files[0])setF(e.dataTransfer.files[0]);}
+  function setF(f){file=f;document.getElementById('chip-n').textContent=f.name;document.getElementById('chip-s').textContent=fmt(f.size);document.getElementById('chip').classList.add('show');toast('File ready: '+f.name);}
+  function clrFile(){file=null;document.getElementById('chip').classList.remove('show');document.getElementById('fi').value='';}
+
+  async function genSess(){
+    if(!file){toast('Select a file first!','err');return;}
+    stopCD();
+    try{
+      const r=await fetch('/transfer/generate-session',{method:'POST'});
+      const d=await r.json();
+      if(!r.ok){toast(d.message||'Error','err');return;}
+      tok=d.token;
+      const box=document.getElementById('qr-box');
+      box.innerHTML=d.qr_url?`<img src="${d.qr_url}" alt="QR"/>`:'Use PIN below';
+      const p=document.getElementById('pin-txt');
+      p.textContent=d.pin.replace(/(\d{3})(\d{3})/,'$1 · $2');
+      p.style.display='block';
+      upFile(d.token);
+      startCD(300);
+      toast('Session ready — share QR or PIN!');
+    }catch(e){toast('Server error','err');}
+  }
+
+  async function upFile(t){
+    if(!file)return;
+    const fd=new FormData();fd.append('file',file);
+    try{await fetch(`/transfer/upload/${t}`,{method:'POST',body:fd});}
+    catch(e){toast('Upload error','err');}
+  }
+
+  function startCD(s){
+    cdS=s;document.getElementById('cd').classList.add('show');
+    cdTmr=setInterval(()=>{
+      cdS--;
+      const pct=cdS/300,off=100*(1-pct);
+      const fg=document.getElementById('rfg');
+      fg.style.strokeDashoffset=off;
+      fg.style.stroke=pct>0.4?'#2563eb':pct>0.15?'#f59e0b':'#ef4444';
+      const m=Math.floor(cdS/60),ss=String(cdS%60).padStart(2,'0');
+      document.getElementById('rnum').textContent=m+':'+ss;
+      if(cdS<=0)stopCD();
+    },1000);
+  }
+  function stopCD(){clearInterval(cdTmr);cdTmr=null;document.getElementById('cd').classList.remove('show');}
+
+  function upProg(d){
+    let list=document.getElementById('xfer-list');
+    let row=document.getElementById('xr-'+d.id);
+    if(!row){
+      list.innerHTML='';
+      row=document.createElement('div');row.id='xr-'+d.id;row.className='xfer-item';
+      row.innerHTML=`<div class="xfer-top"><span class="xfer-name">${d.filename}</span><span class="xfer-pct" id="xp-${d.id}">0%</span></div><div class="xfer-meta" id="xm-${d.id}">Starting...</div><div class="bar-bg"><div class="bar-fg" id="xb-${d.id}"></div></div>`;
+      list.appendChild(row);
+    }
+    const pct=Math.round(d.transferred/d.total*100);
+    document.getElementById('xp-'+d.id).textContent=pct+'%';
+    document.getElementById('xb-'+d.id).style.width=pct+'%';
+    document.getElementById('xm-'+d.id).textContent=`${fmt(d.transferred)} / ${fmt(d.total)} · ${fmt(d.speed)}/s · ${eta(d.eta)}`;
+  }
+  function doneBar(d){const b=document.getElementById('xb-'+d.id);if(b){b.style.width='100%';b.style.background='#22c55e';}toast('✓ Done: '+d.filename);}
+
+  function pn(el,i){el.value=el.value.replace(/\D/,'');if(el.value&&i<5)document.querySelectorAll('.pdig')[i+1].focus();}
+  function pb(e,i){if(e.key==='Backspace'&&!e.target.value&&i>0)document.querySelectorAll('.pdig')[i-1].focus();}
+  async function doRecv(){
+    const pin=[...document.querySelectorAll('.pdig')].map(i=>i.value).join('');
+    if(pin.length<6){rm('Enter all 6 digits','error');return;}
+    try{
+      const r=await fetch('/transfer/receive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
+      const d=await r.json();
+      if(r.ok){rm('✓ Connected! Downloading...','success');setTimeout(()=>{window.location.href=d.download_url;},800);}
+      else rm(d.message||'Invalid PIN','error');
+    }catch{rm('Server error','error');}
+  }
+  function rm(t,c){const e=document.getElementById('recv-msg');e.textContent=t;e.className='recv-msg '+c;}
+
+  async function loadHist(){
+    try{const r=await fetch('/history/list');if(r.ok){histAll=await r.json();renderH(histAll);}}catch{}
+  }
+  function renderH(data){
+    const tb=document.getElementById('hist-body');
+    if(!data.length){tb.innerHTML='<tr><td colspan="6"><div class="hist-empty">No history yet</div></td></tr>';return;}
+    tb.innerHTML=data.map(r=>`<tr><td>${r.filename}</td><td>${fmt(r.size)}</td><td>${r.file_type||'—'}</td><td><span class="badge ${r.direction==='sent'?'b-sent':'b-received'}">${r.direction==='sent'?'↑ Sent':'↓ Recv'}</span></td><td>${new Date(r.created_at).toLocaleString()}</td><td><span class="badge ${r.status==='completed'?'b-ok':'b-fail'}">${r.status}</span></td></tr>`).join('');
+  }
+  function flt(f,btn){document.querySelectorAll('.fbtn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderH(f==='all'?histAll:histAll.filter(r=>r.direction===f));}
+  function srch(q){renderH(histAll.filter(r=>r.filename.toLowerCase().includes(q.toLowerCase())));}
+
+  async function clearHist(){
+    if(!confirm('Clear all transfer history?')) return;
+    try{
+      const r=await fetch('/history/clear',{method:'DELETE'});
+      if(r.ok){ histAll=[]; renderH([]); toast('History cleared'); }
+    }catch{ toast('Error clearing history','err'); }
+  }
+  async function logout(){await fetch('/auth/logout',{method:'POST'});location.href='/';}
+
+  function toast(msg,type=''){
+    const t=document.getElementById('toast');
+    t.textContent=msg;t.className='toast show '+(type==='err'?'err':'');
+    setTimeout(()=>t.classList.remove('show'),3000);
+  }
+  function fmt(b){if(!b)return'—';if(b<1024)return b+' B';if(b<1048576)return(b/1024).toFixed(1)+' KB';if(b<1073741824)return(b/1048576).toFixed(1)+' MB';return(b/1073741824).toFixed(2)+' GB';}
+  function eta(s){if(!s||s<0)return'—';return s<60?s+'s left':Math.ceil(s/60)+'m left';}
+</script>
+</body>
+</html>
